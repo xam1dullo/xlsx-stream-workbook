@@ -11,23 +11,25 @@
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D18-5FA04E)](package.json)
 
-📊 **Streaming Excel workbook writer with multiple worksheets support**
+📊 **Zero-dependency streaming Excel workbook writer with multiple worksheets and ZIP64 support**
 
-Memory-efficient solution for creating Excel files with multiple sheets, handling 100K+ rows without memory issues.
+Constant-memory solution for creating Excel (`.xlsx`) files with multiple sheets, handling 100K+ rows end-to-end without buffering the workbook in RAM.
 
-Rows are written through a backpressured stream and any iterable you pass is consumed lazily, so writing does not grow memory with row count. Merging the finished sheets into one archive is bounded by the archive itself — see [Performance Tips](#performance-tips) for the remaining caveat.
+Rows are serialized and compressed through a backpressured native `zlib` stream as each sheet is added, any iterable or async iterable is consumed lazily, and `save()` streams the pre-compressed worksheets directly into a ZIP/ZIP64 archive on disk in O(1) memory.
 
 ## Features
 
-- ✅ **Streaming writes** - Memory efficient for large datasets
-- ✅ **Safe parallel writes** - Sheets can be added concurrently
+- ✅ **Zero runtime dependencies** - Pure Node.js built-ins (`zlib`, `fs`, `crypto`, `worker_threads`)
+- ✅ **True O(1) RAM end-to-end streaming** - Pre-compressed sheet streams are copied straight into the final archive
+- ✅ **ZIP64 support** - Handles archives larger than 4 GB or exceeding 65,535 entries
+- ✅ **Safe parallel writes** - Sheets can be added concurrently without collisions
 - ✅ **Multiple worksheets** - Create workbooks with many sheets
 - ✅ **Sectioned sheets** - Vertical multi-section layouts
-- ✅ **Iterator support** - Use generators for massive datasets
+- ✅ **Iterator support** - Use sync or async generators for massive datasets
 - ✅ **Progress callbacks** - Track write progress
-- ✅ **Buffer output** - Save to file or get buffer directly
-- ✅ **Loud on bad input** - Values that would corrupt the file are rejected, not dropped
-- ✅ **TypeScript support** - Hand-written types, verified on every test run
+- ✅ **Atomic file saves & buffer output** - Save atomically to file or return a buffer directly
+- ✅ **Strict OOXML fidelity** - Native booleans (`t="b"`), Excel 1900 dates, `ST_Xstring` escaping, and loud rejection of bad input
+- ✅ **TypeScript support** - Hand-written types (`CellValue`, `readonly` arrays, `headers: null`), verified on every test run
 
 ## Installation
 
@@ -39,17 +41,17 @@ npm install xlsx-stream-workbook
 
 Writing a workbook is a two-phase job, and knowing which phase you are in explains most of this library's behaviour — including why a second `save()` needs an opt-in.
 
-**Phase one, write.** Every `addSheet` call streams that sheet's rows straight into its own temporary `.xlsx` file and returns. Your data is written and forgotten; nothing accumulates in memory, and you never hold a complete workbook.
+**Phase one, write.** Every `addSheet` call streams that sheet's worksheet XML directly through raw DEFLATE (or uncompressed at level 0) into its own intermediate `.bin` stream file while tracking its exact CRC32 and sizes. Your data is written and forgotten; nothing accumulates in memory.
 
-**Phase two, merge.** On `save()`, those temporary files are merged into one package: one `workbook.xml`, one relationship set, content types derived from the parts actually shipped, and a single compressed archive written to disk.
+**Phase two, merge.** On `save()`, the package XML parts (`[Content_Types].xml`, `_rels/.rels`, `xl/workbook.xml`, `xl/_rels/workbook.xml.rels`, `xl/styles.xml`) are generated on the fly and each pre-compressed worksheet file is streamed straight from disk into the final ZIP/ZIP64 archive — zero decompression, zero recompression, O(1) RAM, and atomic rename into place.
 
 That split has three consequences worth knowing up front:
 
-- **The temporary files are the only copy of your data.** Once a save releases them, the workbook cannot be saved or extended again. See [Repeat saves](#repeat-saves).
-- **Adding sheets is cheap and parallel-safe.** Each sheet is independent, so `Promise.all` over several `addSheet` calls is fine — temp file identity does not depend on timing.
-- **The merge is where memory goes.** Writing is streamed and backpressured, but `jszip` assembles the finished archive in memory. See [Performance Tips](#performance-tips).
+- **The intermediate files are the only copy of your data.** Once a save releases them, the workbook cannot be saved or extended again. See [Repeat saves](#repeat-saves).
+- **Adding sheets is cheap and parallel-safe.** Each sheet is independent, so `Promise.all` over several `addSheet` calls is fine — temp file identity uses process, worker thread, instance counter, and random bytes.
+- **End-to-end constant memory.** Both `addSheet()` and `save()` stream in fixed-size chunks with backpressure, so memory stays flat even on huge multi-sheet workbooks (`saveAsBuffer()` buffers the finished bytes by definition).
 
-<img src="docs/diagrams/architecture.svg" alt="Rows are streamed into one temporary Excel file per sheet as each sheet is added, and those temporary files are then merged into a single workbook when the workbook is saved." width="100%">
+<img src="docs/diagrams/architecture.svg" alt="Rows are streamed through native zlib into one raw compressed intermediate file per sheet as each sheet is added, and those streams are then merged directly into a single ZIP64 workbook on save in constant memory." width="100%">
 
 <sub>Open it full-size: [**architecture.svg**](docs/diagrams/architecture.svg) · [**architecture.html**](docs/diagrams/architecture.html) — or read the [**annotated walkthrough**](docs/diagrams/architecture-full.html) for the real part inventory, the relationship chain, and a table separating what the spec requires from what is merely verified.</sub>
 
@@ -117,6 +119,8 @@ await workbook.addSheet('Sheet1',
     ]
 );
 ```
+
+Pass `null` or `[]` for `headers` to omit the header row and start data at row 1. `rows` accepts any plain array, iterable, or async iterable.
 
 **With progress callback:**
 ```javascript
@@ -234,7 +238,7 @@ const sheets = workbook.getSheets();
 Paths of the intermediate files this workbook created. Useful when `cleanupOnSave: false` — you own their lifetime once you have them.
 
 ```javascript
-const files = workbook.getTempFiles(); // ['/tmp/xlsx-stream-workbook-1234/sheet_1_0.xlsx']
+const files = workbook.getTempFiles(); // ['/tmp/xlsx-stream-workbook-.../sheet_..._0.bin']
 ```
 
 ### `workbook.cleanup()`
@@ -264,14 +268,16 @@ The check runs under TypeScript 7.0, a devDependency, with `strict` on. Nothing 
 
 A cell value that cannot be represented in the file is rejected at the call site, naming the sheet, row and column — rather than written out as a file Excel refuses to open:
 
-- `NaN` and `Infinity` are rejected.
+- `NaN` and `Infinity` are rejected (`TypeError`); `-0` is normalised to `0`.
+- `boolean` values emit native Excel boolean cells (`t="b"`, `<v>1</v>` / `<v>0</v>`).
+- `Date` values convert to Excel 1900 date serials with built-in short date formatting (`s="1"`). `Invalid Date` and non-Date prototypes reject with `TypeError`; dates before `1900-01-01` reject with `RangeError`.
 - Types other than `string`, finite `number`, `boolean`, `Date`, `null` and `undefined` are rejected. A row that is not an array is rejected too, rather than silently dropped.
 - `null` and `undefined` leave the cell empty, which is what you want for sparse rows.
-- Cell text is written as an explicitly-typed string, so a leading `=` is text and not a formula.
+- Cell text is written as an explicitly-typed inline string (`t="inlineStr"`), so a leading `=` is text and not a formula. Leading/trailing whitespace and line breaks emit `xml:space="preserve"`. XML 1.0 illegal control characters are encoded via ECMA-376 `ST_Xstring` (`_xHHHH_`), literal `_xHHHH_` sequences are self-escaped (`_x005F_xHHHH_`), unpaired UTF-16 surrogates are rejected (`TypeError`), and strings over 32,767 characters are rejected (`RangeError`).
 
 ### Sheet names
 
-Names are normalised against Excel's rules (31 characters, no `\ / ? * [ ] :`, no control characters, no leading or trailing apostrophe) and then made unique across the workbook, comparing case-insensitively as Excel does. If your name was altered, `addSheet` returns `nameChanged: true` along with the `name` actually used.
+Names are normalised against Excel's rules (31 UTF-16 code units with surrogate-safe truncation, no `\ / ? * [ ] :`, no control characters or `U+FFFE`/`U+FFFF`, no leading or trailing apostrophe, and the reserved name `History` renamed to `History_`) and then made unique across the workbook, comparing case-insensitively as Excel does. If your name was altered (including `null` or `undefined`), `addSheet` returns `nameChanged: true` along with the `name` actually used.
 
 ### Repeat saves
 
@@ -286,29 +292,25 @@ await workbook.save('q1-q2.xlsx');
 await workbook.cleanup();
 ```
 
-<img src="docs/diagrams/lifecycle.svg" alt="A workbook starts empty, becomes open once a sheet has been written to an intermediate file, moves to saving when save is called, becomes merged when the output is written, and either returns to open or becomes sealed. Sealed is terminal: further calls throw." width="100%">
+<img src="docs/diagrams/lifecycle.svg" alt="A workbook starts empty, becomes open once a sheet has been written to an intermediate file, moves to saving when save is called, becomes merged when the output is written, and either returns to open or becomes sealed. Sealed is terminal for writes and saves: addSheet and save throw, while cleanup is idempotent and read-only getters remain safe." width="100%">
 
 <sub>Open it full-size: [**lifecycle.svg**](docs/diagrams/lifecycle.svg) · [**lifecycle.html**](docs/diagrams/lifecycle.html)</sub>
 
 ### Package integrity
 
-The merge is what makes the file valid. A workbook has exactly one `workbook.xml` and one relationship set no matter how many sheets, so everything sheet-specific is replaced and everything package-level is carried forward from the first intermediate file.
+The merge is what makes the file valid. A workbook has exactly one `workbook.xml`, one `styles.xml`, and one relationship set no matter how many sheets, all generated directly alongside the streamed worksheets.
 
 **Required by the spec, and enforced here**
 
-- Every declared sheet resolves to a real part. ECMA-376 Part 1 §12.3.24 requires the `r:id` on a `<sheet>` element to reference a worksheet part, so a dangling entry is a genuine spec violation. The merge refuses to write one.
-- The Styles relationship is placed past every sheet id, so it can never collide with a worksheet's `r:id`. §12.3.20 permits at most one Styles part, reached by an *implicit* relationship.
+- Every declared sheet resolves to a real part. ECMA-376 Part 1 §12.3.24 requires the `r:id` on a `<sheet>` element to reference a worksheet part.
+- The Styles relationship is placed past every sheet id (`rId{N+1}`), so it can never collide with a worksheet's `r:id`, and `xl/styles.xml` includes both required `<fills>` (`none` and `gray125`) plus general and date `cellXfs`.
 
 **Stricter than the spec, on purpose**
 
-- Every non-`.rels` part gets an explicit `Override` carrying its specific media type. OPC (Part 2 §7.2.3.2.1) would accept a matching `Default Extension="xml"` in its place. This library never takes that shortcut, because a part left on the generic fallback is technically conformant while being untyped to a SpreadsheetML consumer — an unknown part is a hard error rather than a guess.
+- Every non-`.rels` part gets an explicit `<Override>` carrying its specific media type; no generic `<Default Extension="xml"/>` fallback is emitted.
+- Empty data rows and spacer rows between sections emit clean self-closing `<row r="N"/>` elements without `spans` attributes.
 
-**Verified behaviour, unverified provenance** — the confidence differs, and it is worth knowing which is which
-
-- `NaN` and `Infinity` are rejected. The XML schema permits `<v>NaN</v>` on its own, since `ST_Xstring` is a string — but the cell is declared `t="n"`, which means "cell containing a number" (§18.18.11), and a consumer is entitled to fail the parse. The reasoning is sound; the Excel repair prompt itself is not documented anywhere.
-- Spacer rows between sections are one empty cell, not an empty row. ECMA-376 places no constraint on `spans` at all, so `1:0` is schema-valid. It has been *observed* to trigger Excel's repair prompt, but no primary source documents it.
-
-**No shared strings, deliberately.** `xlsx-write-stream` writes inline strings, so the package never contains `xl/sharedStrings.xml`. That is precisely what makes merging safe: a shared string table holds one entry per unique string across *all* worksheets, and each cell holds a positional index into it. Concatenating two per-sheet tables would leave every index in the second sheet pointing at the wrong string unless each were shifted. Inline strings avoid the problem rather than solving it.
+**No shared strings, deliberately.** Worksheets use inline strings (`t="inlineStr"`), so the package never needs `xl/sharedStrings.xml`. Each sheet can be streamed and compressed independently in a single pass with O(1) memory, and merged without shifting shared-string indices.
 
 Part-by-part detail, with the clause citations and a spec-required-versus-verified table: [`docs/research/ooxml-package-structure.md`](docs/research/ooxml-package-structure.md).
 
@@ -328,8 +330,10 @@ async function exportLargeData(data) {
         data,
         {
             onProgress: (current, total) => {
-                const percent = ((current / total) * 100).toFixed(1);
-                process.stdout.write(`\rExporting: ${percent}%`);
+                const label = total !== undefined
+                    ? `${((current / total) * 100).toFixed(1)}%`
+                    : `${current} rows`;
+                process.stdout.write(`\rExporting: ${label}`);
             }
         }
     );
@@ -377,31 +381,29 @@ const { StreamingWorkbook } = require('xlsx-stream-workbook');
 const app = express();
 
 app.get('/download/report', async (req, res) => {
+    const workbook = new StreamingWorkbook({ cleanupOnSave: true });
     try {
-        const workbook = new StreamingWorkbook({ cleanupOnSave: true });
-        
         await workbook.addSheet('Data', headers, data);
-        
+
         const buffer = await workbook.saveAsBuffer();
-        
+
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.setHeader('Content-Disposition', 'attachment; filename="report.xlsx"');
         res.send(buffer);
-        
     } catch (error) {
         res.status(500).json({ error: error.message });
+    } finally {
+        await workbook.cleanup();
     }
 });
 ```
 
 ## Performance Tips
 
-1. **Pass an iterable, not an array** - `addSheet` accepts any iterable and consumes it lazily, so a generator never has to exist in full. Same for `addSheetFromIterator` with an async generator.
-2. **Adjust compression level** - Lower levels (1-3) are faster, higher (7-9) produce smaller files, and 0 disables compression entirely.
-3. **Process in batches** - For database queries, fetch and write in chunks.
-4. **Adding sheets in parallel is safe** - `Promise.all` over `addSheet` calls produces a valid workbook; temp file identity does not depend on timing.
-
-**Known limitation.** Writing is streamed and backpressured, but the merge step is not. `jszip` assembles the whole archive in memory, so peak memory during `save()` is roughly the size of the finished workbook. If you need true end-to-end streaming for a very large workbook, `exceljs`'s streaming writer is the better tool.
+1. **Pass an iterable or async iterable, not an array** - Both `addSheet` and `addSheetFromIterator` accept sync and async iterables and consume them lazily, so a generator never has to exist in full.
+2. **Use `save()` for very large workbooks** - `save()` streams pre-compressed sheet files straight into the output ZIP/ZIP64 archive in O(1) RAM. `saveAsBuffer()` necessarily holds the finished archive in memory.
+3. **Adjust compression level** - Lower levels (1-3) are faster, higher (7-9) produce smaller files, and 0 disables compression entirely.
+4. **Adding sheets in parallel is safe** - `Promise.all` over `addSheet` calls produces a valid workbook in call order; temp file identity is isolated across instances and worker threads.
 
 ## Requirements
 
@@ -409,8 +411,7 @@ app.get('/download/report', async (req, res) => {
 
 ## Dependencies
 
-- [xlsx-write-stream](https://www.npmjs.com/package/xlsx-write-stream) - Streaming XLSX writer
-- [jszip](https://www.npmjs.com/package/jszip) - ZIP file manipulation
+None — **zero runtime dependencies**. Built exclusively on Node.js built-ins (`zlib`, `fs`, `crypto`, `worker_threads`).
 
 ## Contributing
 

@@ -24,8 +24,8 @@ Present in the file, absent from every count.
 _Avoid_: Filler, padding row, chrome
 
 **Intermediate file**:
-The single-sheet `.xlsx` that one sheet's rows are written into. Between adding a sheet and
-saving, it is the only place that sheet's data exists.
+The raw compressed (or uncompressed, at level 0) worksheet XML stream file that one sheet's rows
+are written into. Between adding a sheet and saving, it is the only place that sheet's data exists.
 _Avoid_: Temp file, scratch file, staging file
 
 **Merge**:

@@ -59,11 +59,11 @@
   <div class="frame">
     <p class="eyebrow">Lifecycle phase map · Diagram Design</p>
     <h1>One workbook, five states, one trap</h1>
-    <p class="subtitle">The only surprising rule in this library falls out of a single fact: the intermediate files are the only copy of your data. Once a save releases them the workbook is finished, and every call that would need those files throws instead of returning.</p>
+    <p class="subtitle">The only surprising rule in this library falls out of a single fact: the intermediate files are the only copy of your data. Once a save releases them the workbook is sealed: further addSheet and save calls throw, while cleanup() is idempotent and read-only getters (getSheets, getTempFiles) remain safe.</p>
 
     <svg viewBox="0 0 1000 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="lifecycle-title lifecycle-desc">
       <title id="lifecycle-title">One workbook, five states, one trap</title>
-      <desc id="lifecycle-desc">A workbook starts empty, becomes open once a sheet has been written to an intermediate file, moves to saving when save is called, becomes merged when the output is written, and either returns to open or becomes sealed. Sealed is terminal: further calls throw.</desc>
+      <desc id="lifecycle-desc">A workbook starts empty, becomes open once a sheet has been written to an intermediate file, moves to saving when save is called, becomes merged when the output is written, and either returns to open or becomes sealed. Sealed is terminal for writes and saves: addSheet and save throw, while cleanup is idempotent and read-only getters remain safe.</desc>
       <defs>
         <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
         <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
@@ -150,7 +150,7 @@
       <rect x="828" y="140" width="112" height="64" rx="8" fill="#f5f5f5"/>
       <rect x="828" y="140" width="112" height="64" rx="8" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
       <text x="884" y="174" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">sealed</text>
-      <text x="884" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">every call throws</text>
+      <text x="884" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">add / save throw</text>
 
       <!-- Annotations: what the diagram should not try to draw. -->
       <text x="40" y="316" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', serif">a failed add discards its own file and records nothing</text>

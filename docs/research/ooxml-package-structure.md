@@ -8,7 +8,7 @@ So this document separates three things and never blurs them:
 
 | Label | Meaning |
 | --- | --- |
-| **Verified** | Read directly out of an archive this library produced, or out of the installed dependency's source. Reproducible. |
+| **Verified** | Read directly out of an archive this library produced, or out of its writer/archiver source. Reproducible. |
 | **Required** | Normative `shall` in ECMA-376, or a documented Microsoft deviation in [MS-OI29500]. Cited. |
 | **Unverified** | Believed to cause a specific behaviour, but no primary source found. Treated as folklore. |
 
@@ -45,45 +45,32 @@ while the three-sheet example later in the same clause uses `/xl/…`. Both are 
 
 ### 1.2 The real part list in this codebase
 
-**Verified** from `test/output/test1_basic.xlsx` (two sheets: `Users`, `Orders`).
+**Verified** from the v2.0.0 streaming writer (`lib/sheet-writer.js` + `lib/archive.js`, zero runtime dependencies):
 
 | Part | Produced by | Declared content type |
 | --- | --- | --- |
-| `[Content_Types].xml` | `lib/archive.js` → `contentTypesXml()` | *not a part* (see below) |
-| `_rels/.rels` | `lib/archive.js` → `addWorkbookParts()` | *(no Override)* falls back to `Default Extension="rels"` |
-| `xl/_rels/workbook.xml.rels` | `lib/archive.js` → `addWorkbookParts()` | *(no Override)* falls back to `Default Extension="rels"` |
-| `xl/workbook.xml` | `lib/archive.js` → `addWorkbookParts()` | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml` |
-| `xl/worksheets/sheet1.xml` | copied verbatim from intermediate file 1 | `application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml` |
-| `xl/worksheets/sheet2.xml` | copied verbatim from intermediate file 2 | `application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml` |
-| `xl/styles.xml` | carried over from intermediate file 1 | `application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml` |
+| `[Content_Types].xml` | `lib/archive.js` → `buildPackageXmlParts()` | *not a part* (see below) |
+| `_rels/.rels` | `lib/archive.js` → `ROOT_RELS_XML` | *(no Override)* falls back to `Default Extension="rels"` |
+| `xl/_rels/workbook.xml.rels` | `lib/archive.js` → `buildPackageXmlParts()` | *(no Override)* falls back to `Default Extension="rels"` |
+| `xl/workbook.xml` | `lib/archive.js` → `buildPackageXmlParts()` | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml` |
+| `xl/styles.xml` | `lib/archive.js` → `STYLES_XML` | `application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml` |
+| `xl/worksheets/sheet1.xml` | streamed directly from raw `.bin` intermediate 1 | `application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml` |
+| `xl/worksheets/sheet2.xml` | streamed directly from raw `.bin` intermediate 2 | `application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml` |
 
 **Verified** — parts that are *not* emitted, and why that is fine:
 
 | Absent part | Spec status | Note |
 | --- | --- | --- |
-| `xl/sharedStrings.xml` | Permitted, not required | Part 1 §12.3.15 says "A package shall contain **exactly one** Shared String Table part" — that is a conditional requirement, only bite if the part exists. `xlsx-write-stream` never emits it (uses inline strings, §5). |
-| `xl/theme/theme1.xml` | **Zero or one**, per Part 1 §14.2.7 | Absent. `xl/styles.xml` still carries `<color theme="1"/>` and `<scheme val="minor"/>`, which have nothing to resolve against. Schema-valid (`CT_Color/@theme` is `xsd:unsignedInt`, optional — Part 1 Annex A.2 `sml.xsd`), semantically dangling. Excel tolerates it. |
+| `xl/sharedStrings.xml` | Permitted, not required | Part 1 §12.3.15 says "A package shall contain **exactly one** Shared String Table part" — that is a conditional requirement, only biting if the part exists. `lib/sheet-writer.js` never emits it (uses inline strings, §5). |
+| `xl/theme/theme1.xml` | **Zero or one**, per Part 1 §14.2.7 | Absent. `STYLES_XML` declares a minimal `<font><sz val="11"/><name val="Calibri"/></font>` with no dangling `<color theme="1"/>` or `<scheme val="minor"/>` references, plus both mandatory fills (`none` and `gray125`) and general/date `cellXfs`. |
 | `docProps/core.xml`, `docProps/app.xml` | Optional (Part 1 §12.2, Part 2 §8) | Absent. Consequence: no document title/author metadata. |
 | `xl/calcChain.xml` | Optional | Absent; no formulas are emitted. |
 
-`lib/archive.js` still carries a mapping for `xl/theme/` and `docProps/` content types and a
-`SHARED_STRINGS` guard, so the merge fails loudly rather than silently mis-typing a part if
-`xlsx-write-stream` ever starts emitting one.
+### 1.3 ZIP directory entries
 
-### 1.3 ZIP directory entries — a real, harmless difference
+**Verified.** The v2.0.0 streaming ZIP/ZIP64 writer emits file entries only — zero directory entries — and uses ZIP64 headers/EOCD64 automatically above 4 GiB or 65,535 entries.
 
-**Verified.** The merged archives contain four zero-length directory entries (`_rels/`, `xl/`,
-`xl/worksheets/`, `xl/_rels/`). A single-sheet file written by `xlsx-write-stream` directly contains
-none — compare `unzip -l /tmp/raw-single.xlsx` with `unzip -l test/output/test1_basic.xlsx`.
-
-Cause: `jszip@3.10.1`'s `file()` defaults `createFolders` to `true`, so `z.file('xl/worksheets/sheet1.xml', …)`
-also creates `xl/` and `xl/worksheets/`. Confirmed by direct call. The raw writer uses `archiver`,
-which does not.
-
-**Required.** Part 2 §7.3.5: "The names of all ZIP items shall be mapped to logical item names,
-**except for items that do not represent files**." Directory entries are therefore not parts, get no
-content type, and appear in no `Override`. The merge is correct. A diagram should show them, or
-state that it shows parts only.
+**Required.** Part 2 §7.3.5: "The names of all ZIP items shall be mapped to logical item names, **except for items that do not represent files**." Omitting directory entries matches both OPC and the minimal §12.2 example.
 
 ---
 
@@ -131,9 +118,9 @@ Relationship type URIs, for reference:
 
 | Type | Emitted by | Source |
 | --- | --- | --- |
-| `…/officeDocument/2006/relationships/officeDocument` | `lib/archive.js` `addWorkbookParts()` | Part 1 §12.3.23 |
-| `…/officeDocument/2006/relationships/worksheet` | `lib/archive.js` `WORKSHEET_REL` | Part 1 §12.3.24 |
-| `…/officeDocument/2006/relationships/styles` | `lib/archive.js` `addWorkbookParts()` | Part 1 §12.3.20 |
+| `…/officeDocument/2006/relationships/officeDocument` | `lib/archive.js` `REL_OFFICE_DOC` | Part 1 §12.3.23 |
+| `…/officeDocument/2006/relationships/worksheet` | `lib/archive.js` `REL_WORKSHEET` | Part 1 §12.3.24 |
+| `…/officeDocument/2006/relationships/styles` | `lib/archive.js` `REL_STYLES` | Part 1 §12.3.20 |
 | `…/officeDocument/2006/relationships/sharedStrings` | *not emitted* | Part 1 §12.3.15 |
 | `…/officeDocument/2006/relationships/theme` | *not emitted* | Part 1 §14.2.7 |
 
@@ -147,7 +134,7 @@ pivots, printer settings, query tables and tables from a worksheet, none of whic
 namespace `http://purl.oclc.org/ooxml/officeDocument/relationships/…`. What is on disk is the
 **Transitional** form, `http://schemas.openxmlformats.org/officeDocument/2006/relationships/…`, and
 so is the markup namespace `http://schemas.openxmlformats.org/spreadsheetml/2006/main`. This is the
-form Excel and `xlsx-write-stream` produce. Both are conformant; they are different conformance
+form Excel and this library produce. Both are conformant; they are different conformance
 classes. Do not let a diagram show the `purl.oclc.org` URIs as if they were the ones in the file.
 
 ---
@@ -156,11 +143,10 @@ classes. Do not let a diagram show the `purl.oclc.org` URIs as if they were the 
 
 ### 3.1 Exact media type strings
 
-**Verified** from `test/output/test1_basic.xlsx`:
+**Verified** from `lib/archive.js` (`buildPackageXmlParts()`):
 
 ```xml
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-<Default Extension="xml"  ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml"           ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
 <Override PartName="/xl/styles.xml"             ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 <Override PartName="/xl/worksheets/sheet1.xml"  ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
@@ -185,10 +171,11 @@ part. This stream shall not be URI-addressable." Part 2 §7.3.7: in ZIP files it
 named `[Content_Types].xml`. A diagram that lists it in the part inventory is wrong, even though every
 tool will happily print it next to the parts.
 
-### 3.2 Does anything rely on the generic `xml` Default?
+### 3.2 Does anything emit or rely on the generic `xml` Default?
 
-**Verified: no.** Every non-`.rels` part in `test1_basic.xlsx` has its own `Override`. The only parts
-resolving through a `Default` are the two `.rels` files, which is correct.
+**Verified: no.** v2.0.0 omits `<Default Extension="xml"/>` completely. Every non-`.rels` part has its
+own explicit `Override`, and the only parts resolving through a `Default` are the two `.rels` files,
+which is strictly enforced by `test/helpers.js`.
 
 **Required** — and this is the interesting part, because the two rules point opposite ways:
 
@@ -213,16 +200,13 @@ is stricter than §7.2.3.2.1 requires, and deliberately so.
 - §7.2.3.2.1: "There shall not be more than one `Default` element for any given extension, and there
   shall not be more than one `Override` element for any given part name." — satisfied.
 - §7.2.3.2.1: "The order of `Default` and `Override` elements in the Media Types stream shall not be
-  significant." — so the fact that `contentTypesXml()` emits workbook → styles → worksheets, while
-  `xlsx-write-stream`'s template emits workbook → worksheet → styles, is a non-issue.
+  significant." — satisfied.
 - §7.2.5(a): XML in OPC-defined streams "shall be encoded using either UTF-8 or UTF-16." — all parts
   are written as UTF-8 strings with `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`.
 - §7.2.5(b): "DTD declarations shall not be used." — none are.
-- §7.3.6: "ZIP-based packages shall not use compression algorithms except DEFLATE." — both writers
-  use DEFLATE, or STORE when `compressionLevel: 0` (DEFLATE method, no compression).
-- `lib/archive.js` carries a comment noting `jszip@3.10.1` folds `level: 0` into its own default via
-  `level || -1`, which is why `archiveOptions()` uses `compression: 'STORE'` instead. Worth keeping
-  in the diagram's footnotes.
+- §7.3.6: "ZIP-based packages shall not use compression algorithms except DEFLATE." — `lib/sheet-writer.js`
+  and `lib/archive.js` use raw DEFLATE (method `8`, levels 1–9) via `node:zlib`, or STORE (method `0`)
+  when `compressionLevel: 0`.
 
 ---
 
@@ -239,9 +223,9 @@ worksheet part." A `sheet` element naming an `r:id` that is absent from `xl/_rel
 or whose `Target` names a ZIP item that does not exist, violates this directly. It is a **spec
 violation**, not folklore.
 
-This is guarded twice in `lib/archive.js`: `copyWorksheetParts()` throws if a sheet's intermediate
-file yielded no `xl/worksheets/*.xml`, and `test/helpers.js` `validateArchive()` reports
-`declared sheet "…" resolves to missing part …`.
+This is enforced structurally in `lib/archive.js` (every `<sheet>` entry is emitted in lockstep with
+its `workbook.xml.rels` relationship and streamed worksheet part), and verified in `test/helpers.js`
+`validateArchive()` (`declared sheet "…" resolves to missing part …`).
 
 ### 4.2 A part with a generic instead of specific content type
 
@@ -264,60 +248,21 @@ this library never takes.*
 
 ### 4.3 Inverted `spans` ranges on a row
 
-**Verified mechanism.** `xlsx-write-stream@1.0.3` `dist/templates/row.js` emits
-`spans="1:${values.length}"` unconditionally. An empty row array produces `spans="1:0"`. The repo
-avoids it with two `['']` spacer rows — `lib/sheet-writer.js` `writeSection()`, whose comment reads:
-"An empty array yields `spans=\"1:0\"`, which is not a valid range. One empty string does not."
-
-**Required: the spec places no constraint here at all.** Part 1 §18.3.1.73, attribute `spans`:
-
-> "Optimization only, and not required. Specifies the range of non-empty columns (in the format X:Y)
-> for the block of rows to which the current row belongs. To achieve the optimization, span attribute
-> values in a single block should be the same. […] **[Note: this is an optimization, and is purely
-> optional. Different span values within the same row block is allowed. Not writing the span value at
-> all is also allowed. end note]**"
-
-And in the schema (Part 1 Annex A.2, `sml.xsd`):
-
-```xsd
-<xsd:simpleType name="ST_CellSpan">
-  <xsd:restriction base="xsd:string"/>
-</xsd:simpleType>
-<xsd:simpleType name="ST_CellSpans">
-  <xsd:list itemType="ST_CellSpan"/>
-</xsd:simpleType>
-```
-
-`spans="1:0"` is **schema-valid**. `[MS-OI29500]`'s index has **no entry for `spans`**, so Microsoft
-documents no deviation either.
-
-**Conclusion: this is a Microsoft implementation behaviour, not a spec requirement. [Unverified] as to
-provenance.** The `spans="1:0"` → repair link rests on observed behaviour, not on any primary source
-found. The workaround is still right — it costs one row and removes a known trigger — but the README
-should say "emits a value that triggers Excel's repair prompt", not "emits an invalid range". Note
-also that the note in §18.3.1.73 says values *may* differ within a 16-row block, so the underlying
-`row.js` behaviour is non-conformant with the *stated intent* (uniform `spans` per block) even though
-it is conformant with the letter.
-
-> Section numbering note: 5th edition (December 2016) numbers `row` as §18.3.1.73. The 1st/2nd
-> edition number is §18.3.1.79, which is the numbering used by the Open XML SDK reference and by
-> [MS-OI29500]. The text is identical.
+**Verified (v2.0.0).** `lib/sheet-writer.js` omits the `spans` attribute completely (permitted by
+ECMA-376 Part 1 §18.3.1.73, which marks it "purely optional. … Not writing the span value at all is
+also allowed"). Empty data rows and section spacers emit clean self-closing `<row r="N"/>` elements,
+eliminating both the historical `spans="1:0"` trigger and synthetic `['']` spacer cells.
 
 ### 4.4 A non-finite number in a numeric cell value
 
-**Verified mechanism.** `xlsx-write-stream` `dist/templates/cell.js` interpolates the number
-directly: `` return `<c r="${cell}" t="n"${maybeFormat…}><v>${value}</v></c>` `` — no finiteness
-check. `NaN` becomes `<v>NaN</v>`. `lib/sheet-writer.js` `validateRow()` rejects it at the call with
-`Number.isFinite`, and `test/helpers.js` scans for `<v>NaN</v>` / `<v>Infinity</v>` / `<v>-Infinity</v>`.
+**Verified.** `lib/sheet-writer.js` `serializeCell()` rejects `NaN`, `Infinity`, and `-Infinity` with
+`TypeError` naming sheet, row, and column, and normalizes `-0` to `0`. `test/helpers.js` scans for
+`<v>NaN</v>` / `<v>Infinity</v>` / `<v>-Infinity</v>`.
 
 **Required: schema-valid, semantically undefined.** The `v` element's type is `ST_Xstring` (Part 1
 Annex A.6.9, shared with `c` §18.3.1.4), i.e. a string. `<v>NaN</v>` is a perfectly good string.
 The *cell* is declared `t="n"`, and `ST_CellType` (§18.18.11) defines `n` as "Cell containing a
 number." A consumer that honours `t="n"` is entitled to attempt a numeric parse and fail.
-
-**Excel's behaviour: [unverified].** No primary source found. The reasoning above is sound and
-explains the failure without appealing to folklore, but it is a derivation from the schema, not a
-citation. Say so if the diagram says so.
 
 ### 4.5 One more that is not folklore
 
@@ -359,70 +304,38 @@ Correct approaches, in order of preference:
 3. **Concatenate with an index shift.** Same memory cost as (2) minus the dedup, still unbounded, and
    `uniqueCount`/`count` must be recomputed.
 
-`lib/archive.js` chooses (1) and enforces it: `copyPackageParts()` and `copyWorksheetParts()` both
-throw `SHARED_STRINGS` if `xl/sharedStrings.xml` appears in any intermediate file. The message names
-the reason — "whose per-sheet indices cannot be merged" — which is exactly right.
+### 5.3 Inline strings, native booleans, and `ST_Xstring` in v2.0.0
 
-### 5.3 `xlsx-write-stream` uses inline strings, so this never arises
+**Verified** in `lib/sheet-writer.js`:
 
-**Verified** in `node_modules/xlsx-write-stream@1.0.3/dist/templates/cell.js`: every string and every
-boolean is written as
-
-```xml
-<c r="A1" t="inlineStr"><is><t>John Doe</t></is></c>
-```
-
-No `<v>` index, no `sharedStrings.xml` part, and — worth noting — **booleans too**, as
-`t="inlineStr"` with the text `true`/`false` rather than `t="b"`. Numbers and `Date` values do use
-`<v>` with `t="n"` (dates as a serial-day count via `unixTimestamp / 86400000 + 25569`).
-
-**Required** — Part 1 §18.18.11 `ST_CellType`, `inlineStr`: "Cell containing an (inline) rich string,
-i.e., one not in the shared string table. If this cell type is used, then the cell value is in the
-`is` element rather than the `v` element in the cell." So the encoding is correct. `t="b"` is available
-in the enumeration and would be more idiomatic, but `inlineStr` carrying `true`/`false` is conformant —
-Excel reads it as text.
+- Strings emit `<c r="A1" t="inlineStr"><is><t>John Doe</t></is></c>` (adding `xml:space="preserve"`
+  for leading/trailing whitespace or `\r`/`\n`/`\t`), with ECMA-376 §22.9.2.19 `ST_Xstring` escaping
+  for XML 1.0 illegal control characters, `\r` (`_x000D_`), and overlapping literal `_xHHHH_` sequences.
+- Booleans emit native Excel boolean cells `<c r="A2" t="b"><v>1</v></c>` / `<v>0</v>` (§18.18.11).
+- Numbers emit `<c r="A3" t="n"><v>42</v></c>`, and `Date` values emit `<c r="A4" t="n" s="1"><v>serial</v></c>`
+  using the Excel 1900 date serial (with the 1900 leap-year adjustment for dates before `1900-03-01`
+  and bounds checking for `1900-01-01` through `9999-12-31`).
 
 Implications for the merge, all favourable:
 
-- Worksheet parts are **self-contained**. No cross-part index rewriting is needed at all, which is why
-  `copyWorksheetParts()` can copy bytes without reading them.
+- Worksheet parts are **self-contained**. No cross-part index rewriting is needed, which is why
+  `lib/archive.js` streams pre-compressed `.bin` worksheets directly into the ZIP/ZIP64 output with
+  zero decompression or recompression.
 - The bytes are larger than a shared-string table would be for highly repetitive data. That is the
-  entire trade, paid knowingly.
-- The guard in `lib/archive.js` is the correct tripwire: it converts a future silent-corruption bug
-  into a loud failure.
+  entire trade, paid knowingly for constant O(1) memory.
 
 ---
 
-## 6. Markup compatibility in the worksheet header
+## 6. Minimal worksheet header (no MCE extensions)
 
-Relevant because `sheet-header.js` emits `x14ac:dyDescent` on every row, and someone auditing the
-diagram will ask whether that is legal.
+In v2.0.0, `lib/sheet-writer.js` emits the minimal Transitional SpreadsheetML root:
 
-**Verified** — `xlsx-write-stream@1.0.3/dist/templates/sheet-header.js` declares
-`xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"`,
-`mc:Ignorable="x14ac"`, and `xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac"`.
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>...</sheetData></worksheet>
+```
 
-**Required.** ECMA-376 Part 3 §7.2 (`Ignorable` Attribute) makes this the sanctioned mechanism: a
-whitespace-delimited list of namespace prefixes whose in-scope namespaces are *declared ignorable*.
-§9.2 Step 1 then marks an attribute as ignored when its namespace is declared ignorable and is not in
-the consumer's application configuration (Part 3 §3.1) — that is, the consumer does not understand
-it (Part 3 §3.7). So a strict consumer is *permitted to discard* `x14ac:dyDescent` without complaint.
-
-Part 2 §6.2.5(d) is the constraint that makes the declaration load-bearing: XML content "shall be
-schema-valid … the XML content shall not contain elements or attributes drawn from namespaces that
-are not explicitly defined in the corresponding XSD schema unless the XSD schema allows elements or
-attributes drawn from any namespace to be present in particular locations." Without
-`mc:Ignorable="x14ac"`, the `x14ac` attributes would violate that. With it, MCE processing removes them
-first and the result is valid.
-
-**Consequence for the merge.** `mc:Ignorable` and the `x14ac` namespace declaration live in
-`sheet-header.js`, i.e. inside the copied worksheet bytes, so they survive the merge untouched. No
-action needed; worth one line in the diagram so a reader does not flag it.
-
-Part 3 §9.1: "If an MCE processor detects that a document is non-conformant, the MCE processor
-should indicate this non-conformance to the consuming application." That is the normative hook behind
-Excel's repair prompt in the generic sense — the mechanism is documented even though the specific
-triggers in §4 are not.
+No `x14ac:dyDescent` extension attributes or `mc:Ignorable` declarations are emitted, keeping every
+worksheet strictly within the core ECMA-376 Part 1 schema.
 
 ---
 
@@ -445,13 +358,13 @@ above turns on it. Recorded here only so the omission is visibly deliberate.
 | `sheets` element present in `workbook` | **Required** — `minOccurs="1"` (Part 1 Annex A.2, `CT_Workbook`) | Present | none |
 | Other `workbook` children | All optional (`fileVersion`, `bookViews`, `calcPr`, `workbookPr`) | All omitted | none; the merged `workbook.xml` is minimal but conformant |
 | Media type for every non-`.rels` part | OPC: `Default` **or** `Override` (§7.2.3.2.1). SpreadsheetML: specific type normative (§12.3) | Explicit `Override` for all | Stricter than OPC requires. Deliberate. |
-| `Default Extension="xml"` present | Not prohibited; absent from the §12.2 minimal example | Present, unused by any part | Harmless dead declaration |
-| ZIP directory entries | Not parts (Part 2 §7.3.5) | Present via jszip `createFolders` | none |
-| No theme part | **Zero or one** (Part 1 §14.2.7) | Zero, but `styles.xml` has `theme="1"` / `scheme val="minor"` | Schema-valid, semantically dangling. Tolerated. |
-| No shared strings | Permitted; §12.3.15 bites only if present | Absent, inline strings instead | none — the design choice that makes merging safe |
-| Inverted `spans` | **No constraint** (§18.3.1.73; `ST_CellSpan` = `xsd:string`) | Avoided via 1-cell spacers | Workaround for an **[unverified]** Excel behaviour |
+| `Default Extension="xml"` present | Not prohibited; absent from the §12.2 minimal example | Omitted | none |
+| ZIP directory entries | Not parts (Part 2 §7.3.5) | Omitted (file entries only) | none |
+| No theme part | **Zero or one** (Part 1 §14.2.7) | Zero; `styles.xml` has no `theme` / `scheme` refs | none |
+| No shared strings | Permitted; §12.3.15 bites only if present | Absent, inline strings instead | none — the design choice that makes O(1) streaming merge safe |
+| `spans` attribute | **Optional** (§18.3.1.73) | Omitted; empty rows emit `<row r="N"/>` | none |
 | Non-finite `<v>` with `t="n"` | Schema-valid (`ST_Xstring`); `t="n"` promises a number (§18.18.11) | Rejected at the call | **[unverified]** Excel behaviour, sound derivation |
-| `x14ac:*` attributes | Legal via Part 3 §7.2 + §9.2 | `mc:Ignorable="x14ac"` present | none |
+| Native booleans | `t="b"` with `<v>1</v>` / `<v>0</v>` (§18.18.11) | Emitted natively | none |
 | No relationships from/to a `.rels` part | **Forbidden** (Part 2 §6.5.2.1) | None today | Would break silently if worksheet rels were ever added |
 
 ---
@@ -489,19 +402,10 @@ from the 5th editions unless noted):
   <https://learn.microsoft.com/en-us/previous-versions/windows/desktop/opc/open-packaging-conventions-overview>
   — corroborating conceptual overview; cited for nothing normative
 
-**Dependency source** (ground truth for what is emitted):
-
-- `node_modules/xlsx-write-stream@1.0.3/dist/templates/` — `workbook.js`, `workbook-rels.js`,
-  `rels.js`, `content-types.js`, `styles.js`, `sheet-header.js`, `sheet-footer.js`, `row.js`, `cell.js`
-- `node_modules/xlsx-write-stream@1.0.3/dist/` — `XLSXRowTransform.js`, `XLSXTransformStream.js`,
-  `utils.js`
-
-**This repository** (the merge, and the generated archives):
+**This repository** (the v2.0.0 writer, archiver, and generated archives):
 
 - `lib/archive.js`, `lib/sheet-writer.js`, `lib/StreamingWorkbook.js`
-- `test/output/test1_basic.xlsx`, `test2_sections.xlsx`, `test3_large.xlsx`, `test4_generator.xlsx`
-- `test/helpers.js`
-- `jszip@3.10.1` — `file()` `createFolders` default, verified by direct call
+- `test/helpers.js`, `test/test.js` (round-trip verified with `jszip` devDependency and Info-ZIP `unzip -t`)
 
 **Not used:** blog posts, tutorials, Stack Overflow, or any other secondary source. Where a claim
 could not be traced to one of the above it is labelled **[unverified]** and appears nowhere else in

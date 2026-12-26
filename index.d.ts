@@ -2,10 +2,15 @@
  * xlsx-stream-workbook TypeScript Definitions
  */
 
+/**
+ * A cell value accepted by the writer. `null` and `undefined` leave the cell blank.
+ */
+export type CellValue = string | number | boolean | Date | null | undefined;
+
 export interface WorkbookOptions {
     /**
      * Temporary directory for intermediate files.
-     * Defaults to a directory under the platform temp location. A directory
+     * Defaults to a unique directory under the platform temp location. A directory
      * supplied here is never removed by the library.
      */
     tempDir?: string;
@@ -27,17 +32,21 @@ export interface SheetOptions {
      * Must be synchronous; a returned promise is not awaited.
      */
     onProgress?: (completed: number, total?: number) => void;
-    /** Rows between progress callbacks (default: 1000). */
+    /**
+     * Rows between progress callbacks (default: 1000).
+     *
+     * @throws {RangeError} if not a positive integer
+     */
     progressInterval?: number;
 }
 
 export interface Section {
     /** Section title. Defaults to its 1-based position when omitted. */
-    title?: string;
+    title?: CellValue;
     /** Column headers for this section */
-    headers?: string[];
+    headers?: readonly CellValue[];
     /** Data rows for this section */
-    rows?: any[][];
+    rows?: readonly (readonly CellValue[])[];
 }
 
 export interface AddSheetResult {
@@ -71,7 +80,8 @@ export class StreamingWorkbook {
     /**
      * Create a new StreamingWorkbook instance
      *
-     * @throws {RangeError} if compressionLevel is not an integer between 0 and 9
+     * @throws {TypeError} if options is not an object or tempDir is not a string
+     * @throws {RangeError} if compressionLevel is not an integer between 0 and 9 or tempDir is empty
      */
     constructor(options?: WorkbookOptions);
 
@@ -79,17 +89,19 @@ export class StreamingWorkbook {
      * Add a worksheet with data.
      *
      * A cell value that cannot be written to an Excel file — a non-finite
-     * number, or a type other than string, finite number, boolean, Date, null
-     * or undefined — rejects with an error naming the sheet, row and column.
-     * A row that is not an array rejects too, rather than being dropped.
+     * number, an Invalid Date or pre-1900 Date, an unpaired UTF-16 surrogate,
+     * a string exceeding 32,767 characters, or a type other than string,
+     * finite number, boolean, Date, null or undefined — rejects with an error
+     * naming the sheet, row and column. A row that is not an array rejects too.
      *
-     * @param rows A plain array, or any iterable of rows. Iterables are
-     *   consumed lazily and are never materialised.
+     * @param headers Column headers, or `null` / `[]` to omit the header row.
+     * @param rows A plain array, iterable, or async iterable of rows. Iterables
+     *   are consumed lazily and are never materialised.
      */
     addSheet(
         sheetName: string,
-        headers: string[],
-        rows: Iterable<any[]> | any[][],
+        headers: readonly CellValue[] | null,
+        rows: Iterable<readonly CellValue[]> | AsyncIterable<readonly CellValue[]>,
         options?: SheetOptions
     ): Promise<AddSheetResult>;
 
@@ -98,7 +110,7 @@ export class StreamingWorkbook {
      */
     addSheetWithSections(
         sheetName: string,
-        sections: Section[],
+        sections: readonly Section[],
         options?: SheetOptions
     ): Promise<AddSheetResult>;
 
@@ -107,13 +119,14 @@ export class StreamingWorkbook {
      */
     addSheetFromIterator(
         sheetName: string,
-        headers: string[],
-        rowIterator: Iterable<any[]> | AsyncIterable<any[]>,
+        headers: readonly CellValue[] | null,
+        rowIterator: Iterable<readonly CellValue[]> | AsyncIterable<readonly CellValue[]>,
         options?: SheetOptions
     ): Promise<AddSheetResult>;
 
     /**
-     * Save workbook to file, creating missing parent directories.
+     * Save workbook to file, creating missing parent directories and writing
+     * atomically via a sibling temp file.
      *
      * With the default cleanupOnSave, saving releases the intermediate files,
      * after which this workbook can no longer be saved or extended. To save
@@ -143,7 +156,7 @@ export class StreamingWorkbook {
 
     /**
      * Release the intermediate files. The workbook cannot be saved or extended
-     * afterwards.
+     * afterwards. Idempotent when called on an already-released workbook.
      */
     cleanup(): Promise<void>;
 }
