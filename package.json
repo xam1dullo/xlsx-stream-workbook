@@ -49,7 +49,7 @@
     "node": ">=18.0.0"
   },
   "devDependencies": {
-    "jszip": "^3.10.1",
+    "jszip": "^3.10.2",
     "typescript": "~7.0.0"
   }
 }
