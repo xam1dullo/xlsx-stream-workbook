@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * xlsx-stream-workbook
  * Streaming Excel workbook writer with multiple worksheets support

@@ -1,0 +1,27 @@
+name: Feature request
+description: Propose a new capability or API improvement
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: Describe the data export scenario or constraint that is not currently addressed.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API / Behavior
+      description: Describe the desired API, return types, and how it preserves zero runtime dependencies and O(1) streaming memory.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Workarounds or alternative designs you considered.
+    validations:
+      required: false

@@ -1,0 +1,47 @@
+name: Bug report
+description: Report a reproducible defect in xlsx-stream-workbook
+labels: ["bug", "needs-triage"]
+body:
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: One-sentence description of the defect.
+      placeholder: e.g. save() throws when sheet name ends with a trailing apostrophe
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Node.js & Package Version
+      description: Exact Node.js version, OS, and xlsx-stream-workbook version.
+      placeholder: e.g. Node v22.14.0, macOS 15, xlsx-stream-workbook 2.0.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction
+      description: Self-contained script that reproduces the issue.
+      placeholder: |
+        const { StreamingWorkbook } = require('xlsx-stream-workbook');
+
+        async function main() {
+            const wb = new StreamingWorkbook();
+            await wb.addSheet('Data', ['A'], [[1]]);
+            await wb.save('out.xlsx');
+        }
+        main();
+      render: javascript
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Actual vs Expected Behavior
+      description: Include the exact error message, stack trace, or Excel/OOXML verification failure, and what you expected instead.
+    validations:
+      required: true

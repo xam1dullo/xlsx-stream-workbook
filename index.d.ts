@@ -14,7 +14,7 @@ export interface WorkbookOptions {
      * supplied here is never removed by the library.
      */
     tempDir?: string;
-    /** Delete temp files after save (default: true). See SaveResult notes on repeat saves. */
+    /** Delete intermediate files after save (default: true). See save() notes on repeat saves. */
     cleanupOnSave?: boolean;
     /**
      * ZIP compression level 0-9 (default: 6). Level 0 stores without compression.
@@ -86,13 +86,14 @@ export class StreamingWorkbook {
     constructor(options?: WorkbookOptions);
 
     /**
-     * Add a worksheet with data.
+     * Add a sheet with data.
      *
      * A cell value that cannot be written to an Excel file — a non-finite
-     * number, an Invalid Date or pre-1900 Date, an unpaired UTF-16 surrogate,
-     * a string exceeding 32,767 characters, or a type other than string,
-     * finite number, boolean, Date, null or undefined — rejects with an error
-     * naming the sheet, row and column. A row that is not an array rejects too.
+     * number, an Invalid Date, non-Date prototype, pre-1900 Date or
+     * post-9999-12-31 Date, an unpaired UTF-16 surrogate, a string exceeding
+     * 32,767 characters, or a type other than string, finite number, boolean,
+     * Date, null or undefined — rejects with an error naming the sheet, row
+     * and column. A row that is not an array rejects too.
      *
      * @param headers Column headers, or `null` / `[]` to omit the header row.
      * @param rows A plain array, iterable, or async iterable of rows. Iterables
@@ -106,7 +107,7 @@ export class StreamingWorkbook {
     ): Promise<AddSheetResult>;
 
     /**
-     * Add a worksheet with sections (vertical multi-section layout)
+     * Add a sheet with sections (vertical multi-section layout)
      */
     addSheetWithSections(
         sheetName: string,
@@ -115,7 +116,7 @@ export class StreamingWorkbook {
     ): Promise<AddSheetResult>;
 
     /**
-     * Add a worksheet from an iterable or async iterable (for very large datasets)
+     * Add a sheet from an iterable or async iterable (for very large datasets)
      */
     addSheetFromIterator(
         sheetName: string,
