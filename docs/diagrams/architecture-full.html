@@ -218,7 +218,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 1000 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-full-title architecture-full-desc">
         <title id="architecture-full-title">How a workbook actually gets written</title>
-        <desc id="architecture-full-desc">Rows are streamed through the sheet writer into one temporary Excel file per sheet as each sheet is added. On save, an archive step merges those temporary files into a single workbook, deriving content types and writing one compressed package to disk or returning it as a buffer.</desc>
+        <desc id="architecture-full-desc">Rows are streamed through the sheet writer and native zlib into one raw compressed intermediate file per sheet as each sheet is added. On save, a streaming ZIP64 archive step writes the package XML parts and copies the pre-compressed sheet streams straight to disk in constant memory or returns a buffer.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
@@ -260,7 +260,7 @@
         <rect x="52" y="176" width="28" height="12" rx="2" fill="transparent" stroke="rgba(122,131,153,0.40)" stroke-width="0.8"/>
         <text x="66" y="185" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATA</text>
         <text x="104" y="212" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Your rows</text>
-        <text x="104" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">array | Iterable</text>
+        <text x="104" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Iterable | Async</text>
 
         <!-- 2. Workbook — focal -->
         <rect x="196" y="170" width="120" height="80" rx="6" fill="#f5f5f5"/>
@@ -284,7 +284,7 @@
         <rect x="508" y="176" width="28" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
         <text x="522" y="185" fill="rgba(79,93,117,0.80)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TEMP</text>
         <text x="560" y="212" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Temp files</text>
-        <text x="560" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">sheet_1_0.xlsx ×N</text>
+        <text x="560" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">sheet_*.bin ×N</text>
 
         <!-- 5. Archive -->
         <rect x="684" y="170" width="120" height="80" rx="6" fill="#f5f5f5"/>
@@ -302,21 +302,21 @@
         <text x="896" y="212" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Output</text>
         <text x="896" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">.xlsx | Buffer</text>
 
-        <!-- Dependency: xlsx-write-stream -->
+        <!-- Built-in: node:zlib -->
         <rect x="348" y="350" width="120" height="64" rx="6" fill="#f5f5f5"/>
         <rect x="348" y="350" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
-        <rect x="356" y="356" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
-        <text x="368" y="365" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LIB</text>
-        <text x="408" y="384" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">xlsx-write-stream</text>
-        <text x="408" y="400" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">rows to XML</text>
+        <rect x="356" y="356" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="372" y="365" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <text x="408" y="384" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">node:zlib</text>
+        <text x="408" y="400" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">DEFLATE + CRC32</text>
 
-        <!-- Dependency: jszip -->
+        <!-- Built-in: ZIP64 streamer -->
         <rect x="684" y="350" width="120" height="64" rx="6" fill="#f5f5f5"/>
         <rect x="684" y="350" width="120" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
-        <rect x="692" y="356" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
-        <text x="704" y="365" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LIB</text>
-        <text x="744" y="384" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">jszip</text>
-        <text x="744" y="400" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">package assembly</text>
+        <rect x="692" y="356" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="708" y="365" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <text x="744" y="384" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">ZIP64 stream</text>
+        <text x="744" y="400" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">O(1) RAM copy</text>
 
         <!-- Legend: horizontal strip below every zone. -->
         <line x1="30" y1="464" x2="970" y2="464" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
@@ -349,8 +349,8 @@
           <h3>Why a filesystem sits in the middle</h3>
         </div>
         <ul>
-          <li>A sheet becomes durable the moment it is added. The rows are gone from memory whether or not you ever save.</li>
-          <li>Sheets are independent, so <code>Promise.all</code> over <code>addSheet</code> is safe — file identity comes from a counter, never a timestamp.</li>
+          <li>A sheet becomes durable and pre-compressed the moment it is added. The rows are gone from memory whether or not you ever save.</li>
+          <li>Sheets are independent, so <code>Promise.all</code> over <code>addSheet</code> is safe — file identity combines pid, threadId, instance counter and random bytes.</li>
           <li>Nothing holds the whole workbook, so writing a million rows costs the same memory as writing ten.</li>
         </ul>
       </div>
@@ -361,9 +361,9 @@
           <h3>What the merge actually does</h3>
         </div>
         <ul>
-          <li>Carries the package parts from the first sheet forward: styles, and whatever else the writer emitted.</li>
-          <li>Writes one <code>workbook.xml</code> and one relationship set, numbering sheets in the order they were added.</li>
-          <li>Derives content types from the parts actually shipped. An unrecognised part is a hard error, not a guess.</li>
+          <li>Generates the small OOXML package parts on the fly: <code>[Content_Types].xml</code>, <code>_rels/.rels</code>, <code>workbook.xml</code>, <code>workbook.xml.rels</code> and <code>styles.xml</code>.</li>
+          <li>Streams each pre-compressed <code>.bin</code> worksheet straight into the ZIP/ZIP64 output with zero decompression or recompression.</li>
+          <li>Writes atomically to a sibling temp file and renames into place, so an existing target file is never truncated on error.</li>
         </ul>
       </div>
 
@@ -373,11 +373,11 @@
           <h3>What lands in the file</h3>
         </div>
         <ul>
-          <li><code>[Content_Types].xml</code> · <code>_rels/.rels</code> · <code>xl/workbook.xml</code></li>
+          <li><code>[Content_Types].xml</code> (explicit <code>Override</code> per part, no generic <code>xml</code> Default) · <code>_rels/.rels</code> · <code>xl/workbook.xml</code></li>
           <li><code>xl/_rels/workbook.xml.rels</code></li>
-          <li><code>xl/worksheets/sheet1..N.xml</code> — one per sheet, copied verbatim</li>
-          <li><code>xl/styles.xml</code> — carried from the first sheet</li>
-          <li>No shared strings, no theme, no <code>docProps</code></li>
+          <li><code>xl/worksheets/sheet1..N.xml</code> — streamed verbatim from <code>.bin</code> intermediates</li>
+          <li><code>xl/styles.xml</code> — minimal ECMA-376 styles with <code>none</code>/<code>gray125</code> fills and date format <code>s="1"</code></li>
+          <li>No shared strings, no theme, no <code>docProps</code>, no ZIP directory entries</li>
         </ul>
       </div>
 
@@ -399,9 +399,9 @@
           <h3>Where the memory goes</h3>
         </div>
         <ul>
-          <li>Writing is backpressured, so peak memory does not grow with row count.</li>
-          <li>The merge is not: <code>jszip</code> assembles the archive in memory, so peak is roughly the size of the finished file.</li>
-          <li>For true end-to-end streaming, <code>exceljs</code>'s streaming writer is the better tool. This library trades that for a much smaller surface.</li>
+          <li>Both writing and file <code>save()</code> are backpressured and O(1) RAM — zero third-party runtime dependencies.</li>
+          <li>ZIP64 headers and EOCD64 records kick in automatically above 4 GiB or 65,535 entries.</li>
+          <li>Only <code>saveAsBuffer()</code> holds the finished archive in memory, because returning a single <code>Buffer</code> requires it.</li>
         </ul>
       </div>
     </div>
@@ -431,8 +431,8 @@
           </tr>
           <tr>
             <td>Inverted <code>spans</code> on a row</td>
-            <td>No constraint at all — §18.3.1.73 marks it "purely optional"; the schema is a bare string</td>
-            <td class="v-derived">Observed Excel behaviour only</td>
+            <td>No constraint at all — §18.3.1.73 marks it "purely optional"; omitted completely in v2</td>
+            <td class="v-choice">Omitted per spec; empty rows emit <code>&lt;row r="N"/&gt;</code></td>
           </tr>
         </tbody>
       </table>
@@ -440,8 +440,8 @@
     </div>
 
     <div class="footer">
-      <span>xlsx-stream-workbook · Two-phase write and merge</span>
-      <span>1.1.0</span>
+      <span>xlsx-stream-workbook · Two-phase streaming write and ZIP64 merge</span>
+      <span>2.0.0</span>
     </div>
 
   </div>

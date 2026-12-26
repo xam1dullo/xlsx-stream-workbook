@@ -32,3 +32,6 @@ jobs:
 
       - name: Test
         run: node test/test.js
+
+      - name: Package dry-run
+        run: npm pack --dry-run

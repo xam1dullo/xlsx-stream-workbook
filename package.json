@@ -1,7 +1,7 @@
 {
   "name": "xlsx-stream-workbook",
-  "version": "1.1.0",
-  "description": "Streaming Excel workbook writer with multiple worksheets support. Memory-efficient for large datasets.",
+  "version": "2.0.0",
+  "description": "Zero-dependency streaming Excel workbook writer with multiple worksheets and ZIP64 support. Constant-memory for large datasets.",
   "main": "index.js",
   "types": "index.d.ts",
   "sideEffects": false,
@@ -11,8 +11,8 @@
     "lib/",
     "brand/logo.svg",
     "brand/logo-dark.svg",
+    "brand/board.svg",
     "docs/diagrams/architecture.svg",
-    "docs/diagrams/architecture-full.svg",
     "docs/diagrams/lifecycle.svg"
   ],
   "scripts": {
@@ -30,6 +30,8 @@
     "multiple-sheets",
     "large-files",
     "memory-efficient",
+    "zip64",
+    "zero-dependency",
     "typescript",
     "types"
   ],
@@ -43,14 +45,11 @@
     "type": "git",
     "url": "https://github.com/xam1dullo/xlsx-stream-workbook.git"
   },
-  "dependencies": {
-    "jszip": "^3.10.1",
-    "xlsx-write-stream": "^1.0.3"
-  },
   "engines": {
     "node": ">=18.0.0"
   },
   "devDependencies": {
+    "jszip": "^3.10.1",
     "typescript": "~7.0.0"
   }
 }

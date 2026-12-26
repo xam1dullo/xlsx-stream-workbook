@@ -4,13 +4,14 @@ Guidance for coding agents working in this repository.
 
 ## Project
 
-`xlsx-stream-workbook` — streaming Excel (`.xlsx`) writer with multi-sheet support, built on `xlsx-write-stream` + `jszip`.
+`xlsx-stream-workbook` — zero-dependency streaming Excel (`.xlsx`) writer with multi-sheet and ZIP64 support, built directly on Node.js built-ins (`zlib`, `fs`, `crypto`, `worker_threads`).
 
 - **Entry point**: `index.js` → `lib/StreamingWorkbook.js`
 - **Type definitions**: `index.d.ts` — hand-written, checked by `npm run typecheck`
   against `types/consumer.ts`
-- **Tests**: `node test/test.js` (`npm test`) — a `node:test` assertion suite (54 cases)
-  that writes real `.xlsx` files into `os.tmpdir()` scratch directories
+- **Tests**: `node test/test.js` (`npm test`) — a `node:test` assertion suite (83 cases)
+  that writes real `.xlsx` files into `os.tmpdir()` scratch directories (`jszip` is a
+  devDependency used solely for round-trip archive verification in `test/`)
 - **Node**: `>=18.0.0`
 - **TypeScript**: `typescript@~7.0.0`, a devDependency. Only `index.d.ts` and
   `types/consumer.ts` are checked; `lib/` and `test/` are not type-checked.
